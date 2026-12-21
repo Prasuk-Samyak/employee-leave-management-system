@@ -26,15 +26,15 @@ class EmployeeUpdate(BaseModel):
     leave_balance: Optional[int] = None
     phone: str | None = Field(default=None, max_length=20)
     
-class EmployeeReponse(EmployeeCreate):
+class EmployeeResponse(EmployeeCreate):
     id: str
     name: str
     email: EmailStr
-    department: str
-    designation: str
-    joining_date: date
-    manager_id: str
-    role: str
+    department: Optional[str] = None
+    designation: Optional[str] = None
+    joining_date: Optional[date] = None
+    manager_id: Optional[str] = None
+    role: Optional[str] = "employee"
     is_active: bool = True
-    leave_balance: int
-    phone: str | None
+    leave_balance: Optional[int] = None
+    phone: Optional[str] = None

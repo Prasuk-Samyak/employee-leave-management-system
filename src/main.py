@@ -1,8 +1,8 @@
-from fastapi import FastAPI
-from src.routers import employees, health
+from fastapi import FastAPI, Depends
+from src.routers import employees, health,  auth    
 from contextlib import asynccontextmanager
 from src.database import client
-
+from src.auth.dependencies import get_current_user
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
@@ -20,4 +20,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(health.router)
-app.include_router(employees.router)
+app.include_router(auth.router)
+app.include_router(
+    employees.router,
+    dependencies=[Depends(get_current_user)]
+)

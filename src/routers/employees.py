@@ -4,7 +4,7 @@ from bson import ObjectId
 from fastapi import APIRouter, HTTPException, status
 
 from src.database import employees_collection
-from src.schemas.employee import EmployeeCreate, EmployeeReponse, EmployeeUpdate
+from src.schemas.employee import EmployeeCreate, EmployeeResponse, EmployeeUpdate
 
 router = APIRouter(
     prefix="/employees",
@@ -28,7 +28,7 @@ def validate_object_id(employee_id: str) -> ObjectId:
         )
     return ObjectId(employee_id)
 
-@router.post("/", response_model=EmployeeReponse, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=EmployeeResponse, status_code=status.HTTP_201_CREATED)
 def create_employee(employee: EmployeeCreate):
     # global current_id
     # new_employee = employee.model_dump()
@@ -52,12 +52,12 @@ def create_employee(employee: EmployeeCreate):
     return serialize_employee(created_emp)
 
 
-@router.get("/", response_model=List[EmployeeReponse])
+@router.get("/", response_model=List[EmployeeResponse])
 def get_all_employees():
     employees = employees_collection.find()
     return [serialize_employee(emp) for emp in employees]
 
-@router.get("/{employee_id}",response_model=EmployeeReponse)
+@router.get("/{employee_id}",response_model=EmployeeResponse)
 def get_employee(employee_id: str):
     obj_id = validate_object_id(employee_id)
     emp = employees_collection.find_one({"_id": obj_id})
@@ -66,7 +66,7 @@ def get_employee(employee_id: str):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
     return serialize_employee(emp)
 
-@router.put("/{employee_id}", response_model=EmployeeReponse)
+@router.put("/{employee_id}", response_model=EmployeeResponse)
 def update_employee(employee_id: str, updated_data: EmployeeUpdate):
     obj_id = validate_object_id(employee_id)
     update_dict = updated_data.model_dump(exclude_unset=True)
