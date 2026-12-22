@@ -4,15 +4,22 @@ from fastapi.security import OAuth2PasswordRequestForm
 from pymongo.collection import Collection
 from src.auth.dependencies import get_current_active_user
 from src.auth.security import create_access_token, hash_password, verify_password
-from src.database import get_employees_collection
+from src.database import get_employees_collection, get_leave_balances_collection
 from src.schemas.auth import EmployeeOut, EmployeeRegister, Token
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+DEFAULT_LEAVE_BALANCES = {
+    "sick": 5.0,
+    "casual": 7.0,
+    "earned": 12.0,
+}
 
 @router.post("/register", response_model=EmployeeOut, status_code=status.HTTP_201_CREATED)
 def register_employee(
     payload: EmployeeRegister,
     employees: Collection = Depends(get_employees_collection),
+    leave_balances: Collection = Depends(get_leave_balances_collection),
 ):
     email = payload.email.lower()
     if employees.find_one({"email": email}):
@@ -33,11 +40,21 @@ def register_employee(
     }
 
     result = employees.insert_one(employee_doc)
+    employee_id = str(result.inserted_id)
+    
+    leave_balances.insert_one({
+        "employee_id": employee_id,
+        "sick": DEFAULT_LEAVE_BALANCES["sick"],
+        "casual": DEFAULT_LEAVE_BALANCES["casual"],
+        "earned": DEFAULT_LEAVE_BALANCES["earned"],
+    })
+    
     return {
-        "id": str(result.inserted_id),
+        "id": employee_id,
         "name": payload.name,
         "email": email,
         "department": employee_doc["department"],
+        "role": payload.role,
     }
 
 @router.post("/login", response_model=Token)
