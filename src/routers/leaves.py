@@ -141,9 +141,9 @@ def get_my_leave_balances(
     balance = get_or_init_balance(current_user["id"], leave_balances)
     return {
         "employee_id": current_user["id"],
-        "sick": balance["sick"],
-        "casual": balance["casual"],
-        "earned": balance["earned"],
+        "sick": float(balance["sick"]),
+        "casual": float(balance["casual"]),
+        "earned": float(balance["earned"]),
     }
 
 # 3. View all leave requests submitted by the current employee
