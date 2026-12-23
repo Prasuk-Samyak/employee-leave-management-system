@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from pymongo.collection import Collection
@@ -27,6 +28,13 @@ def register_employee(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="An employee with this email already exists",
         )
+    if payload.manager_id:
+        if not ObjectId.is_valid(payload.manager_id) or not employees.find_one(
+            {"_id": ObjectId(payload.manager_id), "role": "manager"}
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid manager_id or target user is not a manager",)
 
     employee_doc = {
         "name": payload.name,
@@ -35,7 +43,8 @@ def register_employee(
         "department": payload.department or "General",
         "designation": "Employee",
         "joining_date": datetime.now(timezone.utc).date().isoformat(),
-         "role": payload.role,
+        "role": payload.role,
+        "manager_id": payload.manager_id,
         "is_active": True,
     }
 
@@ -55,6 +64,7 @@ def register_employee(
         "email": email,
         "department": employee_doc["department"],
         "role": payload.role,
+        "manager_id": payload.manager_id,
     }
 
 @router.post("/login", response_model=Token)
