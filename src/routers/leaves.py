@@ -94,13 +94,26 @@ def apply_leave(
 
     balance = get_or_init_balance(current_user["id"], leave_balances)
     available_days = float(balance.get(payload.leave_type, 0.0))
-
-    if available_days < total_days:
+    
+     # Account for days already reserved in other pending requests of the same type
+    pending_same_type = leaves.find(
+        {
+            "employee_id": current_user["id"],
+            "leave_type": payload.leave_type,
+            "status": "pending",
+        }
+    )
+    
+    pending_days = sum(float(item.get("total_days", 0.0)) for item in pending_same_type)
+    effective_available = available_days - pending_days
+    
+    if effective_available < total_days:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 f"Insufficient {payload.leave_type} leave balance. "
-                f"Available: {available_days} day(s), Requested: {total_days} day(s)"
+                f"Available: {available_days} day(s), Pending: {pending_days} day(s), "
+                f"Requested: {total_days} day(s)"
             ),
         )
 

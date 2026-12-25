@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 LeaveType = Literal["casual", "sick", "earned"]
@@ -29,6 +29,14 @@ class LeaveCreate(BaseModel):
             raise ValueError("Half-day leave (first_half or second_half) can only be applied for a single day (start_date must equal end_date)")
         return self
 
+class LeaveReject(BaseModel):
+    rejection_reason: str = Field(
+        ...,
+        min_length=3,
+        max_length=500,
+        description="Mandatory reason explaining why the leave request was rejected",
+    )
+
 class LeaveResponse(BaseModel):
     id: str
     employee_id: str
@@ -40,6 +48,9 @@ class LeaveResponse(BaseModel):
     reason: str
     status: LeaveStatus
     created_at: datetime
+    reviewed_by: Optional[str] = None
+    reviewed_at: Optional[str] = None
+    rejection_reason: Optional[str] = None
 
 class LeaveBalanceResponse(BaseModel):
     employee_id: str
