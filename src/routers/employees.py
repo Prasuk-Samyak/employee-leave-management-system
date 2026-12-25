@@ -25,7 +25,7 @@ def validate_object_id(employee_id: str) -> ObjectId:
 def create_employee(
     employee: EmployeeCreate,
     employees: Collection = Depends(get_employees_collection),
-    current_user: dict = Depends(require_roles("admin", "hr")),
+    current_user: dict = Depends(require_roles("admin")),
 ):
     if employees.find_one({"email": employee.email.lower()}):
         raise HTTPException(
@@ -41,13 +41,17 @@ def create_employee(
     created_emp = employees.find_one({"_id": result.inserted_id})
     return serialize_employee(created_emp)
 
-# Accessible to any authenticated active user
+#  Admin & Manager: Admin views all employees; Manager views direct reports
 @router.get("/", response_model=List[EmployeeResponse])
 def get_all_employees(
     employees: Collection = Depends(get_employees_collection),
-    current_user: dict = Depends(get_current_active_user),
+    current_user: dict = Depends(require_roles("admin", "manager")),
 ):
-    return [serialize_employee(emp) for emp in employees.find()]
+    if current_user.get("role") == "manager":
+        cursor = employees.find({"manager_id": current_user["id"]})
+    else:
+        cursor = employees.find()
+    return [serialize_employee(emp) for emp in cursor]
 
 @router.get("/{employee_id}", response_model=EmployeeResponse)
 def get_employee(
@@ -59,6 +63,15 @@ def get_employee(
     emp = employees.find_one({"_id": obj_id})
     if not emp:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
+    role = current_user.get("role", "employee")
+    is_self = employee_id == current_user["id"]
+    is_direct_manager = role == "manager" and emp.get("manager_id") == current_user["id"]
+
+    if not (role == "admin" or is_self or is_direct_manager):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to view this employee profile",
+        )
     return serialize_employee(emp)
 
 # Restricted to admin or hr
@@ -67,7 +80,7 @@ def update_employee(
     employee_id: str,
     updated_data: EmployeeUpdate,
     employees: Collection = Depends(get_employees_collection),
-    current_user: dict = Depends(require_roles("admin", "hr")),
+    current_user: dict = Depends(require_roles("admin")),
 ):
     obj_id = validate_object_id(employee_id)
     update_dict = updated_data.model_dump(exclude_unset=True)

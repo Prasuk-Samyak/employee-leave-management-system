@@ -1,6 +1,7 @@
 from datetime import date
 from typing import Optional
 from pydantic import BaseModel, EmailStr, Field
+from src.schemas.auth import RoleType
 
 class EmployeeCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=50, examples=["Prasuk Shah"])
