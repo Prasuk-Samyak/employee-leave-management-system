@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from typing import List
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
+from pymongo import ReturnDocument
 from pymongo.collection import Collection
 from src.auth.dependencies import get_current_active_user, require_roles
 from src.database import get_employees_collection, get_leave_balances_collection, get_leave_requests_collection
@@ -94,8 +95,8 @@ def apply_leave(
 
     balance = get_or_init_balance(current_user["id"], leave_balances)
     available_days = float(balance.get(payload.leave_type, 0.0))
-    
-     # Account for days already reserved in other pending requests of the same type
+
+    # Account for days already reserved in other pending requests of the same type
     pending_same_type = leaves.find(
         {
             "employee_id": current_user["id"],
@@ -103,10 +104,10 @@ def apply_leave(
             "status": "pending",
         }
     )
-    
+
     pending_days = sum(float(item.get("total_days", 0.0)) for item in pending_same_type)
     effective_available = available_days - pending_days
-    
+
     if effective_available < total_days:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -130,18 +131,6 @@ def apply_leave(
     }
 
     result = leaves.insert_one(leave_doc)
-
-    update_res = leave_balances.update_one(
-        {"employee_id": current_user["id"]},
-        {"$inc": {payload.leave_type: -total_days}},
-    )
-    if update_res.modified_count == 0:
-        leaves.delete_one({"_id": result.inserted_id})
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to update leave balance",
-        )
-
     created_leave = leaves.find_one({"_id": result.inserted_id})
     return serialize_leave(created_leave)
 
@@ -223,12 +212,11 @@ def get_leave_by_id(
 
     return serialize_leave(leave)
 
-# 7. Owner only: Cancel a pending leave request & restore deducted balance
+# 7. Owner only: Cancel a pending leave request (releases reserved pending days)
 @router.patch("/{leave_id}/cancel", response_model=LeaveResponse)
 def cancel_leave_request(
     leave_id: str,
     leaves: Collection = Depends(get_leave_requests_collection),
-    leave_balances: Collection = Depends(get_leave_balances_collection),
     current_user: dict = Depends(get_current_active_user),
 ):
     obj_id = validate_object_id(leave_id)
@@ -248,12 +236,16 @@ def cancel_leave_request(
             detail=f"Cannot cancel a leave request with status '{leave['status']}'",
         )
 
-    leaves.update_one({"_id": obj_id}, {"$set": {"status": "cancelled"}})
-
-    leave_balances.update_one(
-        {"employee_id": current_user["id"]},
-        {"$inc": {leave["leave_type"]: float(leave["total_days"])}},
+    cancelled_leave = leaves.find_one_and_update(
+        {"_id": obj_id, "status": "pending"},
+        {"$set": {"status": "cancelled"}},
+        return_document=ReturnDocument.AFTER,
     )
 
-    updated_leave = leaves.find_one({"_id": obj_id})
-    return serialize_leave(updated_leave)
+    if not cancelled_leave:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Leave request is no longer pending (it may have already been reviewed or cancelled)",
+        )
+
+    return serialize_leave(cancelled_leave)

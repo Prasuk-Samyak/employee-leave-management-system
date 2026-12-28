@@ -1,6 +1,6 @@
 # Employee Leave Management System
 
-A modular backend API built with **Python**, **FastAPI**, **Pydantic**, **MongoDB (PyMongo)**, and **JWT** to manage employee records, authentication, leave applications, leave balance tracking, and role-based access control.
+A modular backend API built with **Python**, **FastAPI**, **Pydantic**, **MongoDB (PyMongo)**, and **JWT** to manage employee records, authentication, leave applications, manager approval workflows, leave balance tracking, and role-based access control.
 
 ## Tech Stack
 * **Framework:** FastAPI
@@ -24,12 +24,13 @@ A modular backend API built with **Python**, **FastAPI**, **Pydantic**, **MongoD
 │   │   ├── auth.py              # Registration (with balance init), login, & current-user routes
 │   │   ├── employees.py         # Role-protected Employee CRUD routes
 │   │   ├── health.py            # API & database health check route
-│   │   └── leaves.py            # Leave application, half-day overlap checks, balance & RBAC routes
+│   │   ├── leaves.py            # Leave application, overlap checks, cancellation, & balance routes
+│   │   └── managers.py          # Manager team approval & rejection routes
 │   └── schemas/
 │       ├── __init__.py
 │       ├── auth.py              # Auth request/response & token Pydantic models
 │       ├── employee.py          # Employee CRUD Pydantic data models
-│       └── leaves.py            # Leave request, duration, & leave balance Pydantic models
+│       └── leaves.py            # Leave request, duration, rejection, & leave balance models
 ├── .gitignore
 ├── requirements.txt
 └── README.md
@@ -65,8 +66,9 @@ A modular backend API built with **Python**, **FastAPI**, **Pydantic**, **MongoD
 ## Key Features & Business Rules
 * **Role-Based Access Control (RBAC):** Supports `employee`, `manager`, and `admin` roles with strict endpoint-level permission checks.
 * **Leave Types & Durations:** Supports `casual`, `sick`, and `earned` leaves across `full_day` (`1.0` day/day), `first_half` (`0.5` day), and `second_half` (`0.5` day) durations.
-* **Smart Overlap Detection:** Blocks conflicting leave requests while allowing a `first_half` and `second_half` leave on the same date.
-* **Automatic Leave Balance Tracking:** Initializes `5.0` sick, `7.0` casual, and `12.0` earned days upon registration, deducts days upon application, and restores balances when pending requests are cancelled.
+* **Smart Overlap Detection:** Blocks conflicting `pending` or `approved` leave requests while allowing a `first_half` and `second_half` leave on the same date.
+* **Leave Balance Lifecycle:** Initializes `5.0` sick, `7.0` casual, and `12.0` earned days upon registration. Submitting a request reserves the days against pending requests without deducting the stored balance; cancelling or rejecting releases the reservation, and manager approval atomically deducts the days from `leave_balances`.
+* **Self-Approval Prevention:** Managers cannot approve or reject their own leave requests.
 
 ## API Endpoints
 
@@ -77,31 +79,39 @@ A modular backend API built with **Python**, **FastAPI**, **Pydantic**, **MongoD
 | `GET` | `/health` | Public | Check API server and MongoDB connection status |
 | `POST` | `/auth/register` | Public | Register a user (`employee`, `manager`, or `admin`), optionally assign `manager_id`, and initialize leave balances |
 | `POST` | `/auth/login` | Public | Authenticate credentials and receive a Bearer JWT access token |
-| `GET` | `/auth/me` | Authenticated | Retrieve the currently logged-in user's profile |
+| `GET` | `/auth/me` | Any Active User | Retrieve the currently logged-in user's profile |
 
 ### Employee Management (Role-Protected)
 
 | Method | Endpoint | Allowed Role(s) | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/employees/` | `admin`, `hr` | Create a new employee record in MongoDB |
+| `POST` | `/employees/` | `admin` | Create a new employee record in MongoDB |
 | `GET` | `/employees/` | `admin`, `manager` | Admins view all employees; managers view their direct reports |
 | `GET` | `/employees/{employee_id}` | Owner, Direct Manager, `admin` | Retrieve a single employee profile by MongoDB `ObjectId` |
-| `PUT` | `/employees/{employee_id}` | `admin`, `hr` | Update an existing employee by MongoDB `ObjectId` |
+| `PUT` | `/employees/{employee_id}` | `admin` | Update an existing employee by MongoDB `ObjectId` |
 | `DELETE` | `/employees/{employee_id}` | `admin` | Delete an employee by MongoDB `ObjectId` |
 
 ### Leave Management & Balances (Role-Protected)
 
 | Method | Endpoint | Allowed Role(s) | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/leaves` | Any Active User | Submit a leave request (`full_day`, `first_half`, `second_half`), validate overlaps, and deduct balance |
-| `GET` | `/leaves/balances/me` | Any Active User | Retrieve the current user's available `sick`, `casual`, and `earned` leave balances |
+| `POST` | `/leaves` | Any Active User | Submit a leave request (`full_day`, `first_half`, `second_half`), validate overlaps, and reserve against available balance |
+| `GET` | `/leaves/balances/me` | Any Active User | Retrieve the current user's `sick`, `casual`, and `earned` leave balances |
 | `GET` | `/leaves/my-requests` | Any Active User | Retrieve all leave requests submitted by the current user |
-| `GET` | `/leaves/team` | `manager` | View leave requests submitted by the manager's direct reports |
+| `GET` | `/leaves/team` | `manager` | View all leave requests submitted by the manager's direct reports |
 | `GET` | `/leaves` | `admin` | View all leave requests across the organization |
 | `GET` | `/leaves/{leave_id}` | Owner, Direct Manager, `admin` | View details of a specific leave request |
-| `PATCH` | `/leaves/{leave_id}/cancel` | Request Owner | Cancel a `pending` leave request and restore deducted leave balance |
+| `PATCH` | `/leaves/{leave_id}/cancel` | Request Owner | Cancel a `pending` leave request |
+
+### Manager Approvals (Role-Protected)
+
+| Method | Endpoint | Allowed Role(s) | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/manager/leaves/pending` | `manager` | View all `pending` leave requests from direct reports |
+| `PATCH` | `/manager/leaves/{leave_id}/approve` | Direct Manager | Approve a direct report's `pending` leave request and atomically deduct leave balance |
+| `PATCH` | `/manager/leaves/{leave_id}/reject` | Direct Manager | Reject a direct report's `pending` leave request with a mandatory `rejection_reason` |
 
 ## Testing Workflow in Swagger UI
 1. Open **`http://127.0.0`**.
 2. Register a `manager`, an `employee` (passing the manager's `id` as `manager_id`), and an `admin` via **`POST /auth/register`**.
-3. Click the **Authorize** button at the top right, log in with an email as **`username`** and password, and test role-restricted endpoints across accounts.
+3. Click the **Authorize** button at the top right, log in with an email as **`username`** and password, and test leave submission, cancellation, and manager approval/rejection workflows across accounts.
